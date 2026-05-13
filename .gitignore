@@ -1,0 +1,24 @@
+# Backend
+backend/**/target/
+backend/**/*.class
+backend/**/*.jar
+backend/**/*.war
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env files
+.env
+*.env
+*.log
+
+# Plans (local only)
+plans/

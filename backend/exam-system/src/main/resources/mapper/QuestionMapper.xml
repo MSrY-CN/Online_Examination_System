@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.exam.system.mapper.QuestionMapper">
+
+    <resultMap id="questionResultMap" type="com.exam.system.entity.Question">
+        <id property="id" column="id"/>
+        <result property="content" column="content"/>
+        <result property="type" column="type"/>
+        <result property="options" column="options" typeHandler="com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler"/>
+        <result property="answer" column="answer"/>
+        <result property="analysis" column="analysis"/>
+        <result property="difficulty" column="difficulty"/>
+        <result property="score" column="score"/>
+        <result property="categoryId" column="category_id"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="status" column="status"/>
+    </resultMap>
+
+    <select id="randomSelectByRule" resultMap="questionResultMap">
+        SELECT * FROM q_question
+        WHERE status = 1
+        <if test="type != null">AND type = #{type}</if>
+        <if test="difficulty != null">AND difficulty = #{difficulty}</if>
+        <if test="categoryId != null">AND category_id = #{categoryId}</if>
+        ORDER BY RAND()
+        LIMIT #{count}
+    </select>
+
+</mapper>
