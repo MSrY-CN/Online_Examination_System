@@ -4,6 +4,12 @@ backend/**/*.class
 backend/**/*.jar
 backend/**/*.war
 
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+frontend/.env.*.local
+
 # IDE
 .idea/
 *.iml
@@ -19,6 +25,7 @@ Thumbs.db
 .env
 *.env
 *.log
+npm-debug.log*
 
 # Plans (local only)
 plans/
