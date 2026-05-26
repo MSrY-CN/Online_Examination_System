@@ -51,6 +51,11 @@ public class QuestionServiceImpl extends ServiceImpl<QuestionMapper, Question> i
     }
 
     @Override
+    public void deleteQuestions(List<Long> ids) {
+        baseMapper.deleteBatchIds(ids);
+    }
+
+    @Override
     public List<Question> randomSelectByRule(Integer type, Integer difficulty, Long categoryId, Integer count) {
         return baseMapper.randomSelectByRule(type, difficulty, categoryId, count);
     }

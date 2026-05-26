@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -25,6 +26,8 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IExamService {
+
+    private static final int START_TIME_TOLERANCE_SECONDS = 3;
 
     private final ExamUserMapper examUserMapper;
     private final ExamRecordMapper examRecordMapper;
@@ -36,13 +39,14 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
 
     @Override
     public PageResult<Exam> listExams(PageRequest pageRequest, String name, Integer status) {
-        Page<Exam> page = new Page<>(pageRequest.getPageNum(), pageRequest.getPageSize());
         LambdaQueryWrapper<Exam> wrapper = new LambdaQueryWrapper<>();
         wrapper.like(name != null, Exam::getName, name);
-        wrapper.eq(status != null, Exam::getStatus, status);
         wrapper.orderByDesc(Exam::getCreateTime);
-        page = baseMapper.selectPage(page, wrapper);
-        return new PageResult<>(page.getRecords(), page.getTotal(), pageRequest.getPageNum(), pageRequest.getPageSize());
+        List<Exam> exams = baseMapper.selectList(wrapper).stream()
+                .map(this::applyDynamicStatus)
+                .filter(exam -> status == null || status.equals(exam.getStatus()))
+                .toList();
+        return pageList(exams, pageRequest);
     }
 
     @Override
@@ -54,12 +58,13 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
         }
         List<Long> examIds = examUsers.stream().map(ExamUser::getExamId).toList();
 
-        Page<Exam> page = new Page<>(pageRequest.getPageNum(), pageRequest.getPageSize());
         LambdaQueryWrapper<Exam> wrapper = new LambdaQueryWrapper<>();
         wrapper.in(Exam::getId, examIds);
         wrapper.orderByDesc(Exam::getStartTime);
-        page = baseMapper.selectPage(page, wrapper);
-        return new PageResult<>(page.getRecords(), page.getTotal(), pageRequest.getPageNum(), pageRequest.getPageSize());
+        List<Exam> exams = baseMapper.selectList(wrapper).stream()
+                .map(this::applyDynamicStatus)
+                .toList();
+        return pageList(exams, pageRequest);
     }
 
     @Override
@@ -71,14 +76,17 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
         }
         List<Long> examIds = examUsers.stream().map(ExamUser::getExamId).toList();
 
-        Page<Exam> page = new Page<>(pageRequest.getPageNum(), pageRequest.getPageSize());
         LambdaQueryWrapper<Exam> wrapper = new LambdaQueryWrapper<>();
         wrapper.in(Exam::getId, examIds);
-        wrapper.eq(status != null, Exam::getStatus, status);
         wrapper.orderByDesc(Exam::getStartTime);
-        page = baseMapper.selectPage(page, wrapper);
+        List<Exam> exams = baseMapper.selectList(wrapper).stream()
+                .map(this::applyDynamicStatus)
+                .filter(exam -> status == null || status.equals(exam.getStatus()))
+                .toList();
 
-        List<ExamRecord> records = page.getRecords().stream().map(exam -> {
+        PageResult<Exam> page = pageList(exams, pageRequest);
+
+        List<ExamRecord> records = page.getList().stream().map(exam -> {
             ExamRecord record = examRecordMapper.selectOne(new LambdaQueryWrapper<ExamRecord>()
                     .eq(ExamRecord::getExamId, exam.getId())
                     .eq(ExamRecord::getUserId, userId));
@@ -92,7 +100,7 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
             return record;
         }).toList();
 
-        return new PageResult<>(records, page.getTotal(), pageRequest.getPageNum(), pageRequest.getPageSize());
+        return new PageResult<>(records, page.getTotal(), page.getPageNum(), page.getPageSize());
     }
 
     @Override
@@ -133,7 +141,7 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
 
     @Override
     public Exam getExamDetail(Long id) {
-        return baseMapper.selectById(id);
+        return applyDynamicStatus(baseMapper.selectById(id));
     }
 
     @Override
@@ -152,7 +160,7 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
         }
 
         LocalDateTime now = LocalDateTime.now();
-        if (now.isBefore(exam.getStartTime())) {
+        if (now.isBefore(exam.getStartTime().minusSeconds(START_TIME_TOLERANCE_SECONDS))) {
             throw new BusinessException(ErrorCode.EXAM_NOT_STARTED);
         }
         if (now.isAfter(exam.getEndTime())) {
@@ -448,5 +456,36 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
 
     private BigDecimal totalScoreSum(List<ExamRecord> records) {
         return records.stream().map(ExamRecord::getScore).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private Exam applyDynamicStatus(Exam exam) {
+        if (exam == null) {
+            return null;
+        }
+        exam.setStatus(calculateDynamicStatus(exam));
+        return exam;
+    }
+
+    private Integer calculateDynamicStatus(Exam exam) {
+        LocalDateTime now = LocalDateTime.now();
+        if (now.isBefore(exam.getStartTime())) {
+            return 0;
+        }
+        if (now.isAfter(exam.getEndTime())) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private <T> PageResult<T> pageList(List<T> list, PageRequest pageRequest) {
+        int total = list.size();
+        int pageNum = pageRequest.getPageNum();
+        int pageSize = pageRequest.getPageSize();
+        int fromIndex = Math.max((pageNum - 1) * pageSize, 0);
+        if (fromIndex >= total) {
+            return new PageResult<>(List.of(), total, pageNum, pageSize);
+        }
+        int toIndex = Math.min(fromIndex + pageSize, total);
+        return new PageResult<>(new ArrayList<>(list.subList(fromIndex, toIndex)), total, pageNum, pageSize);
     }
 }

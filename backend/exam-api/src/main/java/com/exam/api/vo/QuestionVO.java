@@ -15,5 +15,6 @@ public class QuestionVO {
     private Integer difficulty;
     private BigDecimal score;
     private Long categoryId;
+    private String categoryName;
     private Integer status;
 }

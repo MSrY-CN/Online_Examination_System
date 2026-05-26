@@ -12,5 +12,6 @@ public interface IQuestionService extends IService<Question> {
     void createQuestion(Question question);
     void updateQuestion(Question question);
     void deleteQuestion(Long id);
+    void deleteQuestions(List<Long> ids);
     List<Question> randomSelectByRule(Integer type, Integer difficulty, Long categoryId, Integer count);
 }
