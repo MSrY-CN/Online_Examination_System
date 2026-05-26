@@ -8,6 +8,7 @@ import com.exam.system.entity.SysRole;
 import com.exam.system.service.IRoleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -42,7 +43,7 @@ public class RoleController {
     @PostMapping
     @RequireRole("admin")
     @Operation(summary = "新增角色")
-    public Result<Void> createRole(@RequestBody RoleDTO dto) {
+    public Result<Void> createRole(@Valid @RequestBody RoleDTO dto) {
         SysRole role = new SysRole();
         role.setRoleName(dto.getRoleName());
         role.setRoleKey(dto.getRoleKey());
@@ -55,7 +56,7 @@ public class RoleController {
     @PutMapping("/{id}")
     @RequireRole("admin")
     @Operation(summary = "修改角色")
-    public Result<Void> updateRole(@PathVariable Long id, @RequestBody RoleDTO dto) {
+    public Result<Void> updateRole(@PathVariable Long id, @Valid @RequestBody RoleDTO dto) {
         SysRole role = new SysRole();
         role.setId(id);
         role.setRoleName(dto.getRoleName());

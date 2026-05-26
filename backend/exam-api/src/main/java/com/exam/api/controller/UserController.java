@@ -11,6 +11,7 @@ import com.exam.system.service.IUserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -50,7 +51,7 @@ public class UserController {
     @PostMapping
     @RequireRole("admin")
     @Operation(summary = "新增用户")
-    public Result<Void> createUser(@RequestBody UserDTO dto) {
+    public Result<Void> createUser(@Valid @RequestBody UserDTO dto) {
         SysUser user = new SysUser();
         user.setUsername(dto.getUsername());
         user.setPassword(dto.getPassword());

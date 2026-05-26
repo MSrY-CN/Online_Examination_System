@@ -8,12 +8,14 @@ import com.exam.system.entity.QCategory;
 import com.exam.system.service.ICategoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @RestController
@@ -45,7 +47,7 @@ public class CategoryController {
         Map<Long, List<CategoryTreeVO>> parentMap = all.stream()
                 .collect(Collectors.groupingBy(CategoryTreeVO::getParentId));
         List<CategoryTreeVO> roots = all.stream()
-                .filter(c -> c.getParentId() == 0)
+                .filter(c -> Objects.equals(c.getParentId(), 0L))
                 .collect(Collectors.toList());
         for (CategoryTreeVO root : roots) {
             root.setChildren(getChildren(root.getId(), parentMap));
@@ -64,7 +66,7 @@ public class CategoryController {
     @PostMapping
     @RequireRole("admin")
     @Operation(summary = "新增分类")
-    public Result<Void> createCategory(@RequestBody CategoryDTO dto) {
+    public Result<Void> createCategory(@Valid @RequestBody CategoryDTO dto) {
         QCategory category = new QCategory();
         category.setName(dto.getName());
         category.setParentId(dto.getParentId() != null ? dto.getParentId() : 0);
@@ -76,7 +78,7 @@ public class CategoryController {
     @PutMapping("/{id}")
     @RequireRole("admin")
     @Operation(summary = "修改分类")
-    public Result<Void> updateCategory(@PathVariable Long id, @RequestBody CategoryDTO dto) {
+    public Result<Void> updateCategory(@PathVariable Long id, @Valid @RequestBody CategoryDTO dto) {
         QCategory category = new QCategory();
         category.setId(id);
         category.setName(dto.getName());

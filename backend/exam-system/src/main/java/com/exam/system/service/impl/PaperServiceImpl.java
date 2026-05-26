@@ -72,7 +72,7 @@ public class PaperServiceImpl extends ServiceImpl<PaperMapper, Paper> implements
 
     @Override
     @Transactional
-    public void autoGeneratePaper(Paper paper, List<GenerateRule> rules) {
+    public Paper autoGeneratePaper(Paper paper, List<GenerateRule> rules) {
         List<PaperQuestion> questions = new ArrayList<>();
         BigDecimal totalScore = BigDecimal.ZERO;
 
@@ -101,12 +101,16 @@ public class PaperServiceImpl extends ServiceImpl<PaperMapper, Paper> implements
             pq.setSort(i + 1);
             paperQuestionMapper.insert(pq);
         }
+        return paper;
     }
 
     @Override
     @Transactional
     public void updatePaper(Paper paper, List<PaperQuestion> questions) {
         Paper existing = baseMapper.selectById(paper.getId());
+        if (existing == null) {
+            throw new BusinessException(ErrorCode.PAPER_NOT_FOUND);
+        }
         if (existing.getStatus() == 1) {
             throw new BusinessException(ErrorCode.PAPER_ALREADY_PUBLISHED);
         }

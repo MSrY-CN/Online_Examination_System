@@ -63,6 +63,39 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
     }
 
     @Override
+    public PageResult<ExamRecord> listMyExamRecords(Long userId, PageRequest pageRequest, Integer status) {
+        List<ExamUser> examUsers = examUserMapper.selectList(
+                new LambdaQueryWrapper<ExamUser>().eq(ExamUser::getUserId, userId));
+        if (examUsers.isEmpty()) {
+            return new PageResult<>(List.of(), 0, pageRequest.getPageNum(), pageRequest.getPageSize());
+        }
+        List<Long> examIds = examUsers.stream().map(ExamUser::getExamId).toList();
+
+        Page<Exam> page = new Page<>(pageRequest.getPageNum(), pageRequest.getPageSize());
+        LambdaQueryWrapper<Exam> wrapper = new LambdaQueryWrapper<>();
+        wrapper.in(Exam::getId, examIds);
+        wrapper.eq(status != null, Exam::getStatus, status);
+        wrapper.orderByDesc(Exam::getStartTime);
+        page = baseMapper.selectPage(page, wrapper);
+
+        List<ExamRecord> records = page.getRecords().stream().map(exam -> {
+            ExamRecord record = examRecordMapper.selectOne(new LambdaQueryWrapper<ExamRecord>()
+                    .eq(ExamRecord::getExamId, exam.getId())
+                    .eq(ExamRecord::getUserId, userId));
+            if (record == null) {
+                record = new ExamRecord();
+                record.setExamId(exam.getId());
+                record.setUserId(userId);
+                record.setPaperId(exam.getPaperId());
+                record.setStatus(0);
+            }
+            return record;
+        }).toList();
+
+        return new PageResult<>(records, page.getTotal(), pageRequest.getPageNum(), pageRequest.getPageSize());
+    }
+
+    @Override
     @Transactional
     public void createExam(Exam exam, List<Long> userIds) {
         baseMapper.insert(exam);
@@ -101,6 +134,13 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
     @Override
     public Exam getExamDetail(Long id) {
         return baseMapper.selectById(id);
+    }
+
+    @Override
+    public boolean isExamAssigned(Long examId, Long userId) {
+        return examUserMapper.selectCount(new LambdaQueryWrapper<ExamUser>()
+                .eq(ExamUser::getExamId, examId)
+                .eq(ExamUser::getUserId, userId)) > 0;
     }
 
     @Override
@@ -181,12 +221,18 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
 
     @Override
     @Transactional
-    public void saveAnswers(Long recordId, List<AnswerItem> answers) {
-        ExamRecord record = examRecordMapper.selectById(recordId);
-        if (record == null || record.getStatus() != 0) {
+    public void saveAnswers(Long recordId, Long userId, List<AnswerItem> answers) {
+        ExamRecord record = getOwnedAnsweringRecord(recordId, userId);
+        if (record.getStatus() != 0) {
             throw new BusinessException(ErrorCode.EXAM_ALREADY_SUBMITTED);
         }
+        saveAnswerItems(recordId, answers);
+    }
 
+    private void saveAnswerItems(Long recordId, List<AnswerItem> answers) {
+        if (answers == null || answers.isEmpty()) {
+            return;
+        }
         for (AnswerItem item : answers) {
             Answer answer = answerMapper.selectOne(
                     new LambdaQueryWrapper<Answer>()
@@ -201,21 +247,21 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
 
     @Override
     @Transactional
-    public ExamRecord submitExam(Long recordId) {
-        ExamRecord record = examRecordMapper.selectById(recordId);
-        if (record == null || record.getStatus() != 0) {
+    public ExamRecord submitExam(Long recordId, Long userId, List<AnswerItem> answers) {
+        ExamRecord record = getOwnedAnsweringRecord(recordId, userId);
+        if (record.getStatus() != 0) {
             throw new BusinessException(ErrorCode.EXAM_ALREADY_SUBMITTED);
         }
+        saveAnswerItems(recordId, answers);
 
-        List<Answer> answers = answerMapper.selectList(
+        List<Answer> savedAnswers = answerMapper.selectList(
                 new LambdaQueryWrapper<Answer>().eq(Answer::getRecordId, recordId));
 
         BigDecimal totalScore = BigDecimal.ZERO;
         int correctCount = 0;
         int wrongCount = 0;
-        boolean hasShortAnswer = false;
 
-        for (Answer answer : answers) {
+        for (Answer answer : savedAnswers) {
             Question question = questionMapper.selectById(answer.getQuestionId());
             if (question == null) continue;
 
@@ -229,13 +275,15 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
                     break;
                 case 2:
                     if (answer.getUserAnswer() != null && question.getAnswer() != null) {
-                        Set<String> userSet = new HashSet<>(List.of(answer.getUserAnswer().split(",")));
-                        Set<String> correctSet = new HashSet<>(List.of(question.getAnswer().split(",")));
+                        Set<String> userSet = parseChoiceAnswer(answer.getUserAnswer());
+                        Set<String> correctSet = parseChoiceAnswer(question.getAnswer());
                         isCorrect = userSet.equals(correctSet);
                     }
                     break;
                 case 4:
-                    hasShortAnswer = true;
+                    answer.setIsCorrect(null);
+                    answer.setScore(BigDecimal.ZERO);
+                    answerMapper.updateById(answer);
                     continue;
             }
 
@@ -254,13 +302,102 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
         record.setScore(totalScore);
         record.setCorrectCount(correctCount);
         record.setWrongCount(wrongCount);
-        record.setStatus(hasShortAnswer ? 2 : 1);
+        record.setStatus(1);
         record.setSubmitTime(LocalDateTime.now());
         examRecordMapper.updateById(record);
 
         updateExamStatistics(record.getExamId());
 
         return record;
+    }
+
+    @Override
+    @Transactional
+    public ExamRecord gradeShortAnswers(Long recordId, List<GradeItem> items) {
+        ExamRecord record = examRecordMapper.selectById(recordId);
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (items == null || items.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR);
+        }
+
+        for (GradeItem item : items) {
+            Answer answer = answerMapper.selectOne(new LambdaQueryWrapper<Answer>()
+                    .eq(Answer::getRecordId, recordId)
+                    .eq(Answer::getQuestionId, item.getQuestionId()));
+            if (answer == null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND);
+            }
+            if (answer.getQuestionType() == null || answer.getQuestionType() != 4) {
+                throw new BusinessException(ErrorCode.PARAM_ERROR);
+            }
+            if (item.getScore().compareTo(BigDecimal.ZERO) < 0
+                    || item.getScore().compareTo(answer.getQuestionScore()) > 0) {
+                throw new BusinessException(ErrorCode.PARAM_ERROR);
+            }
+            answer.setScore(item.getScore());
+            answer.setIsCorrect(item.getScore().compareTo(BigDecimal.ZERO) > 0 ? 1 : 0);
+            answerMapper.updateById(answer);
+        }
+
+        recalculateRecord(record, 2);
+        updateExamStatistics(record.getExamId());
+        return examRecordMapper.selectById(recordId);
+    }
+
+    private ExamRecord getOwnedAnsweringRecord(Long recordId, Long userId) {
+        ExamRecord record = examRecordMapper.selectById(recordId);
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (!record.getUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        return record;
+    }
+
+    private Set<String> parseChoiceAnswer(String rawAnswer) {
+        Set<String> values = new HashSet<>();
+        if (rawAnswer == null) {
+            return values;
+        }
+        String normalized = rawAnswer.replaceAll("\\s+", "");
+        if (normalized.contains(",")) {
+            for (String item : normalized.split(",")) {
+                if (!item.isBlank()) {
+                    values.add(item);
+                }
+            }
+            return values;
+        }
+        for (int i = 0; i < normalized.length(); i++) {
+            values.add(String.valueOf(normalized.charAt(i)));
+        }
+        return values;
+    }
+
+    private void recalculateRecord(ExamRecord record, Integer status) {
+        List<Answer> answers = answerMapper.selectList(
+                new LambdaQueryWrapper<Answer>().eq(Answer::getRecordId, record.getId()));
+        BigDecimal totalScore = BigDecimal.ZERO;
+        int correctCount = 0;
+        int wrongCount = 0;
+        for (Answer answer : answers) {
+            if (answer.getScore() != null) {
+                totalScore = totalScore.add(answer.getScore());
+            }
+            if (answer.getIsCorrect() != null && answer.getIsCorrect() == 1) {
+                correctCount++;
+            } else {
+                wrongCount++;
+            }
+        }
+        record.setScore(totalScore);
+        record.setCorrectCount(correctCount);
+        record.setWrongCount(wrongCount);
+        record.setStatus(status);
+        examRecordMapper.updateById(record);
     }
 
     private void updateExamStatistics(Long examId) {
@@ -276,13 +413,15 @@ public class ExamServiceImpl extends ServiceImpl<ExamMapper, Exam> implements IE
 
         BigDecimal maxScore = records.stream().map(ExamRecord::getScore).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
         BigDecimal minScore = records.stream().map(ExamRecord::getScore).min(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
-        BigDecimal avgScore = totalScoreSum(records).divide(BigDecimal.valueOf(submitUser), 2, RoundingMode.HALF_UP);
+        BigDecimal avgScore = submitUser == 0 ? BigDecimal.ZERO :
+                totalScoreSum(records).divide(BigDecimal.valueOf(submitUser), 2, RoundingMode.HALF_UP);
 
         Paper paper = paperMapper.selectById(exam.getPaperId());
         BigDecimal passScore = paper.getPassScore();
         int passCount = records.stream().filter(r -> r.getScore().compareTo(passScore) >= 0).toList().size();
-        BigDecimal passRate = BigDecimal.valueOf(passCount).multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(submitUser), 2, RoundingMode.HALF_UP);
+        BigDecimal passRate = submitUser == 0 ? BigDecimal.ZERO :
+                BigDecimal.valueOf(passCount).multiply(BigDecimal.valueOf(100))
+                        .divide(BigDecimal.valueOf(submitUser), 2, RoundingMode.HALF_UP);
 
         Statistics statistics = statisticsMapper.selectOne(
                 new LambdaQueryWrapper<Statistics>().eq(Statistics::getExamId, examId));

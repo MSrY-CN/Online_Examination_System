@@ -12,7 +12,7 @@ public interface IPaperService extends IService<Paper> {
     Paper getPaperDetail(Long id);
     List<PaperQuestion> getPaperQuestions(Long paperId);
     void createPaper(Paper paper, List<PaperQuestion> questions);
-    void autoGeneratePaper(Paper paper, List<GenerateRule> rules);
+    Paper autoGeneratePaper(Paper paper, List<GenerateRule> rules);
     void updatePaper(Paper paper, List<PaperQuestion> questions);
     void deletePaper(Long id);
     void publishPaper(Long id);
