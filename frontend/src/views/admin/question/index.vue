@@ -16,9 +16,15 @@
         <el-button type="primary" icon="Search" @click="loadData">搜索</el-button>
         <el-button type="success" icon="Plus" @click="openAddDialog">新增</el-button>
         <el-button type="warning" icon="Upload" @click="importDialogVisible = true">批量导入</el-button>
+        <el-popconfirm :title="`确定删除选中的 ${selectedQuestions.length} 道题目？`" @confirm="handleBatchDelete">
+          <template #reference>
+            <el-button type="danger" icon="Delete" :disabled="selectedQuestions.length === 0">批量删除{{ selectedQuestions.length ? `(${selectedQuestions.length})` : '' }}</el-button>
+          </template>
+        </el-popconfirm>
         <el-button icon="Download" @click="handleExportTemplate">导出模板</el-button>
       </div>
-      <el-table :data="questionList" stripe style="margin-top: 16px">
+      <el-table ref="tableRef" :data="questionList" stripe style="margin-top: 16px" @selection-change="handleSelectionChange">
+        <el-table-column type="selection" width="48" />
         <el-table-column prop="content" label="题目内容" show-overflow-tooltip />
         <el-table-column prop="type" label="题型" width="100">
           <template #default="{ row }">
@@ -129,7 +135,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { getQuestionList, addQuestion, updateQuestion, deleteQuestion, importQuestions, exportTemplate } from '@/api/question'
+import { getQuestionList, addQuestion, updateQuestion, deleteQuestion, deleteQuestions, importQuestions, exportTemplate } from '@/api/question'
 import { getCategoryTree } from '@/api/category'
 import { ElMessage } from 'element-plus'
 import { requiredRule } from '@/utils/validate'
@@ -141,6 +147,8 @@ const typeTagMap = { 1: '', 2: 'success', 3: 'warning', 4: 'danger' }
 const optionLabels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
 
 const questionList = ref([])
+const selectedQuestions = ref([])
+const tableRef = ref()
 const total = ref(0)
 const pageNum = ref(1)
 const pageSize = ref(10)
@@ -172,6 +180,8 @@ const loadData = async () => {
   const res = await getQuestionList({ pageNum: pageNum.value, pageSize: pageSize.value, ...searchForm.value })
   questionList.value = res.data.list
   total.value = res.data.total
+  selectedQuestions.value = []
+  tableRef.value?.clearSelection()
 }
 
 const loadCategory = async () => {
@@ -182,7 +192,12 @@ const loadCategory = async () => {
 const handlePageChange = ({ pageNum: p, pageSize: s }) => {
   pageNum.value = p
   pageSize.value = s
+  selectedQuestions.value = []
   loadData()
+}
+
+const handleSelectionChange = (selection) => {
+  selectedQuestions.value = selection
 }
 
 const handleTypeChange = () => {
@@ -246,6 +261,18 @@ const handleSubmit = async () => {
 const handleDelete = async (id) => {
   await deleteQuestion(id)
   ElMessage.success('删除成功')
+  loadData()
+}
+
+const handleBatchDelete = async () => {
+  if (!selectedQuestions.value.length) return
+  const selectedCount = selectedQuestions.value.length
+  await deleteQuestions(selectedQuestions.value.map((item) => item.id))
+  ElMessage.success('批量删除成功')
+  selectedQuestions.value = []
+  if (questionList.value.length === selectedCount && pageNum.value > 1) {
+    pageNum.value -= 1
+  }
   loadData()
 }
 

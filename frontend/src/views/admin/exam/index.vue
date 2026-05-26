@@ -50,7 +50,18 @@
           </el-select>
         </el-form-item>
         <el-form-item label="考试时间" prop="timeRange">
-          <el-date-picker v-model="form.timeRange" type="datetimerange" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" />
+          <div class="time-range-row">
+            <el-date-picker
+              v-model="form.timeRange"
+              type="datetimerange"
+              format="YYYY-MM-DD HH:mm:ss"
+              value-format="YYYY-MM-DDTHH:mm:ss"
+              range-separator="至"
+              start-placeholder="开始时间"
+              end-placeholder="结束时间"
+            />
+            <el-button size="small" @click="setStartTimeToNow">开始时间设为当前</el-button>
+          </div>
         </el-form-item>
         <el-form-item label="考试时长" prop="duration">
           <el-input-number v-model="form.duration" :min="1" />
@@ -100,6 +111,41 @@ const formRules = {
   paperId: requiredRule('请选择试卷'),
   timeRange: requiredRule('请选择考试时间'),
   duration: requiredRule('请输入考试时长')
+}
+
+const pad = (value) => String(value).padStart(2, '0')
+
+const formatLocalDateTime = (date) => {
+  const year = date.getFullYear()
+  const month = pad(date.getMonth() + 1)
+  const day = pad(date.getDate())
+  const hours = pad(date.getHours())
+  const minutes = pad(date.getMinutes())
+  const seconds = pad(date.getSeconds())
+  return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`
+}
+
+const parseLocalDateTime = (value) => {
+  if (!value) return null
+  const normalized = String(value).replace(' ', 'T')
+  const date = new Date(normalized)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+const setStartTimeToNow = () => {
+  const now = new Date()
+  const startTime = formatLocalDateTime(now)
+  const currentEnd = form.value.timeRange?.[1]
+  const currentEndDate = parseLocalDateTime(currentEnd)
+  let endTime = currentEnd
+
+  if (!currentEndDate || currentEndDate <= now) {
+    const duration = Number(form.value.duration) > 0 ? Number(form.value.duration) : 60
+    const endDate = new Date(now.getTime() + duration * 60 * 1000)
+    endTime = formatLocalDateTime(endDate)
+  }
+
+  form.value.timeRange = [startTime, endTime]
 }
 
 const loadData = async () => {
@@ -165,5 +211,12 @@ onMounted(async () => {
   display: flex;
   gap: 12px;
   align-items: center;
+}
+
+.time-range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 </style>
