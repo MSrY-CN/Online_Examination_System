@@ -21,6 +21,14 @@ service.interceptors.request.use(
 
 service.interceptors.response.use(
   (response) => {
+    const isBlobResponse =
+      response.config.responseType === 'blob' ||
+      (typeof Blob !== 'undefined' && response.data instanceof Blob)
+
+    if (isBlobResponse) {
+      return response.data
+    }
+
     const res = response.data
     if (res.code !== 200) {
       ElMessage.error(res.message || '请求失败')
@@ -38,9 +46,9 @@ service.interceptors.response.use(
   }
 )
 
-export const get = (url, params) => service.get(url, { params })
-export const post = (url, data) => service.post(url, data)
-export const put = (url, data) => service.put(url, data)
-export const del = (url) => service.delete(url)
+export const get = (url, params, config = {}) => service.get(url, { ...config, params })
+export const post = (url, data, config = {}) => service.post(url, data, config)
+export const put = (url, data, config = {}) => service.put(url, data, config)
+export const del = (url, config = {}) => service.delete(url, config)
 
 export default service

@@ -10,4 +10,4 @@ export const importQuestions = (file) => {
   formData.append('file', file)
   return post('/question/import', formData)
 }
-export const exportTemplate = () => get('/question/template')
+export const exportTemplate = () => get('/question/template', undefined, { responseType: 'blob' })
