@@ -63,16 +63,41 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import * as echarts from 'echarts'
+import { getDashboardStats } from '@/api/dashboard'
 
 const stats = ref({ examCount: 0, userCount: 0, pendingCount: 0, avgScore: 0 })
 const recentExams = ref([])
 const chartRef = ref()
+let chart = null
 
 const statusLabel = { 0: '未开始', 1: '进行中', 2: '已结束' }
 const statusMap = { 0: 'info', 1: 'success', 2: 'warning' }
 
+const fetchData = async () => {
+  try {
+    const res = await getDashboardStats()
+    const data = res.data
+    stats.value = {
+      examCount: data.examCount,
+      userCount: data.userCount,
+      pendingCount: data.pendingCount,
+      avgScore: data.avgScore
+    }
+    recentExams.value = data.recentExams || []
+
+    if (chart && data.scoreDistribution) {
+      chart.setOption({
+        xAxis: { type: 'category', data: data.scoreDistribution.map(d => d.range) },
+        series: [{ type: 'bar', data: data.scoreDistribution.map(d => d.count), itemStyle: { color: '#409EFF' } }]
+      })
+    }
+  } catch (e) {
+    console.error('获取仪表盘数据失败', e)
+  }
+}
+
 onMounted(() => {
-  const chart = echarts.init(chartRef.value)
+  chart = echarts.init(chartRef.value)
   chart.setOption({
     tooltip: { trigger: 'axis' },
     xAxis: { type: 'category', data: ['0-59', '60-69', '70-79', '80-89', '90-100'] },
@@ -80,6 +105,7 @@ onMounted(() => {
     series: [{ type: 'bar', data: [0, 0, 0, 0, 0], itemStyle: { color: '#409EFF' } }]
   })
   window.addEventListener('resize', () => chart.resize())
+  fetchData()
 })
 </script>
 
