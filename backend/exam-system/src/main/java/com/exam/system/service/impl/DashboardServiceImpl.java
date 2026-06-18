@@ -54,11 +54,11 @@ public class DashboardServiceImpl implements IDashboardService {
         );
         stats.setPendingCount(pendingCount.intValue());
 
-        // 平均分（status=2 已批改的记录）
+        // 平均分（status=1 或 2 的已提交记录）
         List<ExamRecord> gradedRecords = examRecordMapper.selectList(
                 new LambdaQueryWrapper<ExamRecord>()
                         .select(ExamRecord::getScore)
-                        .eq(ExamRecord::getStatus, 2)
+                        .in(ExamRecord::getStatus, 1, 2)
         );
         if (gradedRecords.isEmpty()) {
             stats.setAvgScore(BigDecimal.ZERO);
@@ -93,11 +93,11 @@ public class DashboardServiceImpl implements IDashboardService {
             return brief;
         }).toList());
 
-        // 成绩分布（所有已批改记录）
+        // 成绩分布（所有已提交记录）
         List<ExamRecord> allGraded = examRecordMapper.selectList(
                 new LambdaQueryWrapper<ExamRecord>()
                         .select(ExamRecord::getScore)
-                        .eq(ExamRecord::getStatus, 2)
+                        .in(ExamRecord::getStatus, 1, 2)
         );
         int[] counts = new int[5];
         for (ExamRecord record : allGraded) {
